@@ -19,6 +19,8 @@ public:
     std::vector<std::string> keys();
     std::size_t size();
 
+    bool save(const std::string& path) const;
+
 private:
     struct Entry {
         std::string value;

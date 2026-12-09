@@ -1,5 +1,22 @@
 #include "store.hpp"
 #include<algorithm>
+#include<filesystem>
+#include<fstream>
+
+namespace {
+    std::string escape(const std::string& s) {
+        std::string out;
+        for (char c : s) {
+            switch(c) {
+                case '\\': out += "\\\\"; break;
+                case '\t': out += "\\t"; break;
+                case '\n': out += "\\n"; break;
+                default: out += c;
+            }
+        }
+        return out;
+    }
+}  // namespace section
 
 
 bool Store::is_expired(const Entry& entry) const {
@@ -80,4 +97,30 @@ std::vector<std::string> Store::keys() {
 std::size_t Store::size() {
     purge_all_expired();
     return data_.size();
+}
+
+bool Store::save(const std::string& path) const {
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        if(!out) {
+            return false;
+        }
+        for(const auto & [key,entry] : data_) {
+            if (is_expired(entry)) {
+                continue;
+            }
+            long long expirey = -1;
+            if(entry.expires_at) {
+                expirey = std::chrono::duration_cast<std::chrono::seconds>(entry.expires_at->time_since_epoch()).count();
+            }
+            out << escape(key) << '\t' << escape(entry.value) << '\t' << expirey << '\n';
+        }
+        if(!out) {
+            return false;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp,path,ec);
+    return !ec;
 }
