@@ -16,6 +16,27 @@ namespace {
         }
         return out;
     }
+
+    std::string unescape(const std::string& s) {
+        std::string out;
+        for(std::size_t i=0; i<s.size(); ++i) {
+            if(s[i] == '\\' && i+1 < s.size()) {
+                const char next = s[++i];
+                if(next == 't') {
+                    out += '\t';
+                } 
+                else if( next == 'n') {
+                    out += '\n';
+                }
+                else {
+                    out += next;
+                }
+            } else {
+                out += s[i];
+            }
+        }
+        return out;
+    }
 }  // namespace section
 
 
@@ -123,4 +144,44 @@ bool Store::save(const std::string& path) const {
     std::error_code ec;
     std::filesystem::rename(tmp,path,ec);
     return !ec;
+}
+
+bool Store::load(const std::string& path) {
+    std::ifstream in(path);
+    if(!in) {
+        return false;
+    }
+
+    data_.clear();
+    std::string line;
+    while(std::getline(in, line)) {
+        const auto tab1 = line.find('\t');
+        if(tab1 == std::string::npos) {
+            continue;
+        }
+
+        const auto tab2 = line.find('\t', tab1 + 1);
+        if(tab2 == std::string::npos) {
+            continue;
+        }
+
+        long long expirey = -1;
+        try{
+            expirey = std::stoll(line.substr(tab2 + 1));
+        }
+        catch(...) {
+            continue;
+        }
+
+        Entry entry;
+        entry.value = unescape(line.substr(tab1 + 1,tab2 - tab1 - 1));
+        if(expirey >= 0) {
+            entry.expires_at = Clock::time_point{} + std::chrono::seconds(expirey);
+        }
+        if(is_expired(entry)) {
+            continue;
+        }
+        data_[unescape(line.substr(0, tab1))] = std::move(entry);
+    }
+    return true;
 }

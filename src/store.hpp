@@ -20,6 +20,7 @@ public:
     std::size_t size();
 
     bool save(const std::string& path) const;
+    bool load(const std::string& path);
 
 private:
     struct Entry {
