@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include<vector>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -14,6 +15,10 @@ public:
     bool del(const std::string& key);
     bool expire(const std::string& key, long seconds);
 
+    long ttl(const std::string& key);
+    std::vector<std::string> keys();
+    std::size_t size();
+
 private:
     struct Entry {
         std::string value;
@@ -22,6 +27,7 @@ private:
 
     bool is_expired(const Entry& entry) const;
     void purge_if_expired(const std::string& key);
+    void purge_all_expired();
 
     std::unordered_map<std::string, Entry> data_;
 };
