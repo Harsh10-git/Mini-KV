@@ -13,6 +13,16 @@ namespace {
         return s;
     }
 
+    bool parse_seconds(const std::string& text, long& out) {
+        try {
+            std::size_t used = 0;
+            out = std::stol(text,&used);
+            return used == text.size() && out >= 0;
+        }catch(...) {
+            return false;
+        }
+    }
+
     void print_help() {
         std:: cout <<
         "Commands:\n"
@@ -24,9 +34,21 @@ namespace {
     }
 }
 
-int main() {
+int main(int argc, char** argv) {
+
+    const std::string db_path = argc > 1 ? argv[1] : "data.db";
+
     Store store;
+    if(store.load(db_path)) {
+        std::cout << "Loaded " << store.size() << " key(s) from " << db_path << "\n";
+    }
     std::cout << "Mini-KV ready. Type HELP for full commands.\n";
+
+    auto persist = [&]() {
+        if(!store.save(db_path)) {
+            std::cout << "WARN could not write " << db_path << "\n";
+        }
+    };
 
     std::string line;
     while(true) {
@@ -37,6 +59,7 @@ int main() {
 
         std::istringstream input(line);
         std::string command;
+
         if (!(input >> command)) {
             continue;
         }
@@ -51,6 +74,7 @@ int main() {
                 continue;
             }
             store.set(key,value);
+            persist();
             std::cout << "OK\n";
         }
         else if (command == "GET") {
@@ -68,7 +92,45 @@ int main() {
                 std::cout << "ERR usage: DEL key\n";
                 continue;
             }
+            const bool removed = store.del(key);
+            if(removed) {
+                persist();
+            }
             std::cout << (store.del(key) ? "1" : "0") << "\n";
+        }
+        else if(command == "EXPIRE") {
+            std::string key, secs_text;
+            long secs = 0;
+            if(!(input >> key >> secs_text) || !parse_seconds(secs_text, secs)) {
+                std::cout << "ERR usage: EXPIRE key seconds\n";
+                continue;
+            }
+            const bool ok = store.expire(key, secs);
+            if(ok) {
+                persist();
+            }
+            std::cout << (ok ? "1" : "0") << "\n";
+        }
+        else if(command == "TTL") {
+            std::string key;
+            if(!(input >> key)) {
+                std::cout << "ERR usage: TTL key\n";
+                continue;
+            }
+            std::cout << store.ttl(key) << "\n";
+        }
+        else if(command == "KEYS") {
+            const auto all = store.keys();
+            if(all.empty()) {
+                std::cout << "(empty)\n";
+            }
+            for(const auto& key: all) {
+                std::cout << key << "\n";
+            }
+        }
+        else if(command == "SAVE") {
+            persist();
+            std::cout << "OK\n";
         }
         else if(command == "HELP") {
             print_help();
@@ -80,6 +142,8 @@ int main() {
             std::cout << "ERR unknown command '" << command << "'(type HELP)\n";
         }
     }
+
+    persist();
     std::cout << "Bye.\n";
     return 0;
 }
