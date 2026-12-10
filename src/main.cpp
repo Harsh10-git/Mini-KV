@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
             if(removed) {
                 persist();
             }
-            std::cout << (store.del(key) ? "1" : "0") << "\n";
+            std::cout << (removed ? "1" : "0") << "\n";
         }
         else if(command == "EXPIRE") {
             std::string key, secs_text;
