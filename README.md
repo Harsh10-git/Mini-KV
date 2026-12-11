@@ -8,7 +8,8 @@ Type commands, store values, make them expire, and your data survives restarts.
 - Commands: `SET`, `GET`, `DEL`, `EXPIRE`, `TTL`, `KEYS`, `SAVE`, `HELP`, `EXIT`
 - Per-key expiry (TTL) using lazy expiration, with no background thread
 - Persistence to a plain text file; keys that expired while the program was closed are dropped on load
-- Crash-safe saving: data is written to a temporary file, then atomically renamed over the real one
+- Durable, atomic saving: data is written to a temp file, flushed to disk, then atomically renamed over the real one
+- Corrupt databases are rejected at startup instead of being silently overwritten
 - Automated tests (`ctest`) and a CMake build
 
 ## Build and run
@@ -16,8 +17,8 @@ Type commands, store values, make them expire, and your data survives restarts.
 Requires a C++17 compiler and CMake 3.14+.
 
 ```bash
-git clone https://github.com/Harsh10-git/YOUR_REPO_NAME.git
-cd YOUR_REPO_NAME
+git clone https://github.com/Harsh10-git/Mini-KV.git
+cd Mini-KV
 cmake -S . -B build
 cmake --build build
 ./build/minikv            # stores data in ./data.db
@@ -71,9 +72,17 @@ and reused by other programs.
   and an optional expiry time. Average O(1) for get, set and delete.
 - **Expiry:** lazy. A key is checked and removed when it is accessed, and all keys are
   purged when listing, counting or saving.
-- **Persistence:** one line per key (`key<TAB>value<TAB>expiry`). Tabs, newlines and
-  backslashes inside keys and values are escaped. Expiry times are stored as absolute
-  wall-clock seconds, so deadlines still make sense after a restart.
+- **Persistence:** one line per key (`key<TAB>value<TAB>expiry`). Tabs, newlines, carriage
+  returns and backslashes inside keys and values are escaped. Expiry times are stored as
+  absolute wall-clock seconds, so deadlines still make sense after a restart.
+- **Durability:** the temp file is flushed with `fsync` (POSIX) before the atomic rename, and
+  the parent directory is synced afterwards where supported, so an interrupted save cannot
+  leave a half-written database. On Windows the replace is done with `MoveFileEx`.
+- **Loading is all-or-nothing:** a malformed line makes `load()` fail without touching the
+  current in-memory data, and the CLI refuses to start rather than overwrite a file it could
+  not read.
+- **Clock:** TTL uses `system_clock`, so changing the system time also changes expiry
+  deadlines. This is what allows deadlines to survive a restart.
 - **Trade-off:** every change rewrites the whole file. This is simple and safe, but O(n) per write.
 
 ## Ideas for improvement
