@@ -1,9 +1,11 @@
 #include "store.hpp"
 
-#include<cctype>
-#include<iostream>
-#include<sstream>
-#include<string>
+#include <cctype>
+#include <filesystem>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <system_error>
 
 namespace {
     std::string to_upper(std::string s) {
@@ -26,11 +28,15 @@ namespace {
     void print_help() {
         std:: cout <<
         "Commands:\n"
-        "  SET key value...    store a value(spaces allowed in value)\n"
+        "  SET key value...    store a value (must be non-empty; spaces allowed)\n"
         "  GET key             read a value\n"
         "  DEL key             delete a key\n"
+        "  EXPIRE key seconds  make the key expire after this many seconds (0 = now)\n"
+        "  TTL key             seconds left( -1 = no expiry, -2 = missing)\n"
+        "  KEYS                list all the keys\n"
+        "  SAVE                write data to disk now\n"
         "  HELP                show this help\n"
-        "  EXIT                quit\n";
+        "  EXIT / QUIT         quit\n";
     }
 }
 
@@ -38,9 +44,19 @@ int main(int argc, char** argv) {
 
     const std::string db_path = argc > 1 ? argv[1] : "data.db";
 
+    std::error_code ec;
+    const bool db_exists = std::filesystem::exists(db_path, ec);
+
     Store store;
     if(store.load(db_path)) {
         std::cout << "Loaded " << store.size() << " key(s) from " << db_path << "\n";
+    }
+    else if(db_exists || ec) {
+        // Never start with an empty store and then overwrite a file we failed
+        // to read: that would silently destroy the existing data.
+        std::cerr << "ERR could not load '" << db_path
+                  << "'; refusing to start so the existing file is not overwritten.\n";
+        return 1;
     }
     std::cout << "Mini-KV ready. Type HELP for full commands.\n";
 
@@ -70,7 +86,7 @@ int main(int argc, char** argv) {
             input >> key;
             std::getline(input >> std::ws,value);
             if(key.empty() || value.empty()) {
-                std::cout << "ERR usage: SET key value\n";
+                std::cout << "ERR usage: SET key value (value must not be empty)\n";
                 continue;
             }
             store.set(key,value);
