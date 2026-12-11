@@ -1,9 +1,12 @@
 #include "store.hpp"
 
-#include<chrono>
-#include<cstdio>
-#include<thread>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <string>
+#include <thread>
 
 static int failures = 0;
 
@@ -97,9 +100,90 @@ void test_save_and_load_roundtrip() {
     std::remove(path.c_str());
 }
 
+void test_control_characters_roundtrip() {
+    const std::string path = "test_controls.db";
+    const std::string weird = std::string("a\tb\nc\rd\\e") + "\\t" + " tail\\";
+    {
+        Store s;
+        s.set("key\\with\\slash", weird);
+        CHECK(s.save(path));
+    }
+    {
+        Store s;
+        CHECK(s.load(path));
+        const auto value = s.get("key\\with\\slash");
+        CHECK(value.has_value());
+        CHECK(value.value() == weird);
+    }
+    std::remove(path.c_str());
+}
+
+void test_empty_value_roundtrip() {
+    const std::string path = "test_empty.db";
+    {
+        Store s;
+        s.set("k", "");
+        CHECK(s.save(path));
+    }
+    {
+        Store s;
+        CHECK(s.load(path));
+        const auto value = s.get("k");
+        CHECK(value.has_value());
+        CHECK(value.value().empty());
+    }
+    std::remove(path.c_str());
+}
+
+void test_save_leaves_no_temp_file() {
+    const std::string path = "test_tmp.db";
+    {
+        Store s;
+        s.set("k", "v");
+        CHECK(s.save(path));
+    }
+    CHECK(!std::filesystem::exists(path + ".tmp"));
+    std::remove(path.c_str());
+}
+
 void test_load_missing_file() {
     Store s;
     CHECK(!s.load("this_file_does_not_exist.db"));
+}
+
+void test_failed_load_keeps_existing_data() {
+    Store s;
+    s.set("keep", "me");
+    CHECK(!s.load("this_file_also_does_not_exist.db"));
+    const auto value = s.get("keep");
+    CHECK(value.has_value());
+    CHECK(value.value() == "me");
+}
+
+void test_load_rejects_corruption() {
+    const std::string path = "test_corrupt.db";
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << "this-line-has-no-tabs\n";
+    }
+    Store s;
+    CHECK(!s.load(path));
+    CHECK(s.size() == 0);
+    std::remove(path.c_str());
+}
+
+void test_load_accepts_crlf() {
+    const std::string path = "test_crlf.db";
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << "k\tv\t-1\r\n";
+    }
+    Store s;
+    CHECK(s.load(path));
+    const auto value = s.get("k");
+    CHECK(value.has_value());
+    CHECK(value.value() == "v");
+    std::remove(path.c_str());
 }
 
 int main() {
@@ -110,7 +194,13 @@ int main() {
     test_expire_after_waiting();
     test_set_clears_expiry();
     test_save_and_load_roundtrip();
+    test_control_characters_roundtrip();
+    test_empty_value_roundtrip();
+    test_save_leaves_no_temp_file();
     test_load_missing_file();
+    test_failed_load_keeps_existing_data();
+    test_load_rejects_corruption();
+    test_load_accepts_crlf();
 
     if (failures == 0) {
         std::cout << "All tests passed.\n";
@@ -119,4 +209,3 @@ int main() {
     std::cerr << failures << " check(s) failed.\n";
     return 1;
 }
-
